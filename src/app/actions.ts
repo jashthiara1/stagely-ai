@@ -1,0 +1,338 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { and, eq, inArray } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import type { Space } from "@/db/schema";
+import {
+  cleanItemNames,
+  deleteAsset,
+  houseFolder,
+  removeObjects,
+  ROOMS,
+  signUpload,
+} from "@/lib/cloudinary";
+import { classifyPhoto, suggestClutter } from "@/lib/claude";
+import { generateStaged, type GenerationQuota } from "@/lib/cloudinary";
+import { MAX_STAGING_NOTES, STAGING_ROOMS, stagingPrompt, styleById } from "@/lib/staging";
+
+// Single-user local MVP: there are no accounts yet, so these actions don't check a user.
+// Add an auth check to every action here when login is added.
+
+function changed(houseId?: string, photoId?: string) {
+  revalidatePath("/");
+  if (houseId) revalidatePath(`/houses/${houseId}`);
+  if (houseId && photoId) revalidatePath(`/houses/${houseId}/photos/${photoId}`);
+}
+
+/** Removes the Cloudinary copies of every edited version of these photos. */
+async function deleteVersionAssets(photoIds: string[]) {
+  if (photoIds.length === 0) return;
+  const db = await getDb();
+  const versions = await db
+    .select({ publicId: schema.photoVersions.publicId })
+    .from(schema.photoVersions)
+    .where(inArray(schema.photoVersions.photoId, photoIds));
+  for (const v of versions) {
+    await deleteAsset(v.publicId).catch((e) => console.warn("[stagely] delete failed", e));
+  }
+}
+
+export type CreateHouseState = { error?: string };
+
+export async function createHouse(
+  _prev: CreateHouseState,
+  formData: FormData,
+): Promise<CreateHouseState> {
+  const address = String(formData.get("address") ?? "").trim();
+  const city = String(formData.get("city") ?? "").trim();
+  const notes = String(formData.get("notes") ?? "").trim();
+  if (!address) return { error: "Enter the street address." };
+  if (address.length > 200) return { error: "Keep the address under 200 characters." };
+
+  const db = await getDb();
+  const id = randomUUID().slice(0, 8);
+  await db.insert(schema.houses).values({
+    id,
+    address,
+    city: city || null,
+    notes: notes || null,
+    createdAt: new Date(),
+  });
+  changed();
+  redirect(`/houses/${id}`);
+}
+
+export async function deleteHouse(houseId: string) {
+  const db = await getDb();
+  const photos = await db
+    .select({ id: schema.photos.id, publicId: schema.photos.publicId })
+    .from(schema.photos)
+    .where(eq(schema.photos.houseId, houseId));
+  await deleteVersionAssets(photos.map((p) => p.id));
+  for (const p of photos) {
+    await deleteAsset(p.publicId).catch((e) => console.warn("[stagely] delete failed", e));
+  }
+  await db.delete(schema.photos).where(eq(schema.photos.houseId, houseId));
+  await db.delete(schema.houses).where(eq(schema.houses.id, houseId));
+  changed();
+  redirect("/");
+}
+
+export async function getUploadSignature(houseId: string) {
+  const db = await getDb();
+  const house = await db.query.houses.findFirst({ where: eq(schema.houses.id, houseId) });
+  if (!house) throw new Error("That house no longer exists.");
+  return signUpload(houseId);
+}
+
+export type UploadedAsset = {
+  public_id: string;
+  asset_id: string;
+  secure_url: string;
+  width: number;
+  height: number;
+  format?: string;
+  bytes?: number;
+  original_filename?: string;
+};
+
+/** Saves a photo the browser just uploaded, then asks Claude to sort it. */
+export async function addPhoto(houseId: string, asset: UploadedAsset) {
+  if (!asset.public_id.startsWith(houseFolder(houseId) + "/")) {
+    throw new Error("That upload doesn't belong to this house.");
+  }
+  const db = await getDb();
+  const id = randomUUID();
+  await db.insert(schema.photos).values({
+    id,
+    houseId,
+    publicId: asset.public_id,
+    assetId: asset.asset_id,
+    secureUrl: asset.secure_url,
+    width: asset.width,
+    height: asset.height,
+    format: asset.format ?? null,
+    bytes: asset.bytes ?? null,
+    originalFilename: asset.original_filename ?? null,
+    space: "unsorted",
+    createdAt: new Date(),
+  });
+
+  let sorted: { space: Space; room: string | null } | null = null;
+  try {
+    sorted = await classifyPhoto({ publicId: asset.public_id, secureUrl: asset.secure_url });
+  } catch (e) {
+    console.warn("[stagely] sorting failed", e);
+  }
+  if (sorted) {
+    // Don't overwrite a choice the user made while sorting was running.
+    const current = await db.query.photos.findFirst({ where: eq(schema.photos.id, id) });
+    if (current && current.spaceSource !== "user") {
+      await db
+        .update(schema.photos)
+        .set({ space: sorted.space, room: sorted.room, spaceSource: "ai" })
+        .where(eq(schema.photos.id, id));
+    }
+  }
+  changed(houseId);
+  return { id, sorted: Boolean(sorted) };
+}
+
+export async function setPhotoSpace(photoId: string, space: Space) {
+  if (!["interior", "exterior", "unsorted"].includes(space)) throw new Error("Unknown space.");
+  const db = await getDb();
+  const photo = await db.query.photos.findFirst({ where: eq(schema.photos.id, photoId) });
+  if (!photo) return;
+  const roomStillFits =
+    photo.room && space !== "unsorted" && (ROOMS[space] as readonly string[]).includes(photo.room);
+  await db
+    .update(schema.photos)
+    .set({ space, spaceSource: "user", room: roomStillFits ? photo.room : null })
+    .where(eq(schema.photos.id, photoId));
+  changed(photo.houseId);
+}
+
+export async function setPhotoRoom(photoId: string, room: string) {
+  const db = await getDb();
+  const photo = await db.query.photos.findFirst({ where: eq(schema.photos.id, photoId) });
+  if (!photo) return;
+  const all: readonly string[] = [...ROOMS.interior, ...ROOMS.exterior];
+  await db
+    .update(schema.photos)
+    .set({ room: all.includes(room) ? room : null })
+    .where(eq(schema.photos.id, photoId));
+  changed(photo.houseId);
+}
+
+export async function deletePhoto(photoId: string) {
+  const db = await getDb();
+  const photo = await db.query.photos.findFirst({ where: eq(schema.photos.id, photoId) });
+  if (!photo) return;
+  await deleteVersionAssets([photoId]);
+  await deleteAsset(photo.publicId);
+  await db.delete(schema.photos).where(eq(schema.photos.id, photoId));
+  changed(photo.houseId);
+}
+
+/* ---------- Clean up ---------- */
+
+/** Finds the photo and the version an edit starts from (null = the original). */
+async function loadSource(photoId: string, fromVersionId: string | null) {
+  const db = await getDb();
+  const photo = await db.query.photos.findFirst({ where: eq(schema.photos.id, photoId) });
+  if (!photo) return null;
+  const pick = (a: { publicId: string; secureUrl: string; assetId: string; width: number; height: number }) => ({
+    publicId: a.publicId,
+    secureUrl: a.secureUrl,
+    assetId: a.assetId,
+    width: a.width,
+    height: a.height,
+  });
+  if (!fromVersionId) return { photo, version: null, ...pick(photo) };
+  const version = await db.query.photoVersions.findFirst({
+    where: and(eq(schema.photoVersions.id, fromVersionId), eq(schema.photoVersions.photoId, photoId)),
+  });
+  if (!version) return null;
+  return { photo, version, ...pick(version) };
+}
+
+export type CleanUpResult = { versionId?: string; error?: string };
+
+/** Removes the named items from a photo (or one of its versions) and saves the result. */
+export async function cleanUpPhoto(
+  photoId: string,
+  rawItems: string[],
+  fromVersionId: string | null,
+): Promise<CleanUpResult> {
+  const items = cleanItemNames(rawItems);
+  if (items.length === 0) return { error: "Add at least one thing to remove." };
+  const source = await loadSource(photoId, fromVersionId);
+  if (!source) return { error: "That photo no longer exists." };
+
+  let result;
+  try {
+    result = await removeObjects({
+      sourcePublicId: source.publicId,
+      items,
+      houseId: source.photo.houseId,
+      photoId,
+    });
+  } catch (e) {
+    console.warn("[stagely] clean up failed", e);
+    return { error: e instanceof Error ? e.message : "The clean up failed. Try again." };
+  }
+
+  const db = await getDb();
+  const versionId = randomUUID();
+  await db.insert(schema.photoVersions).values({
+    id: versionId,
+    photoId,
+    parentVersionId: source.version?.id ?? null,
+    kind: "cleanup",
+    items,
+    ...result,
+    createdAt: new Date(),
+  });
+  // The newest clean up is what the gallery shows; the user can switch back.
+  await db.update(schema.photos).set({ activeVersionId: versionId }).where(eq(schema.photos.id, photoId));
+  changed(source.photo.houseId, photoId);
+  return { versionId };
+}
+
+export type StageResult = { versionId?: string; error?: string; quota?: GenerationQuota | null };
+
+/** Furnishes an interior photo (or one of its versions) in the chosen style. */
+export async function stagePhoto(
+  photoId: string,
+  input: { style: string; room: string; notes?: string },
+  fromVersionId: string | null,
+): Promise<StageResult> {
+  const style = styleById(input.style);
+  if (!style) return { error: "Choose a style." };
+  const room = STAGING_ROOMS.includes(input.room) ? input.room : null;
+  if (!room) return { error: "Choose which room this is." };
+  const notes = (input.notes ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_STAGING_NOTES) || null;
+
+  const source = await loadSource(photoId, fromVersionId);
+  if (!source) return { error: "That photo no longer exists." };
+  if (source.photo.space === "exterior") {
+    return { error: "Staging is for interior photos. Exterior photos get dusk shots in a later step." };
+  }
+
+  const versionId = randomUUID();
+  let result;
+  try {
+    result = await generateStaged({
+      source,
+      prompt: stagingPrompt({ room, style, notes }),
+      houseId: source.photo.houseId,
+      versionId,
+    });
+  } catch (e) {
+    console.warn("[stagely] staging failed", e);
+    return { error: e instanceof Error ? e.message : "Staging failed. Try again." };
+  }
+
+  const db = await getDb();
+  await db.insert(schema.photoVersions).values({
+    id: versionId,
+    photoId,
+    parentVersionId: source.version?.id ?? null,
+    kind: "staging",
+    items: [],
+    style: style.id,
+    notes,
+    ...result.asset,
+    createdAt: new Date(),
+  });
+  await db.update(schema.photos).set({ activeVersionId: versionId }).where(eq(schema.photos.id, photoId));
+  // Remember the room if the photo didn't have one yet.
+  if (!source.photo.room) {
+    await db.update(schema.photos).set({ room }).where(eq(schema.photos.id, photoId));
+  }
+  changed(source.photo.houseId, photoId);
+  return { versionId, quota: result.quota };
+}
+
+/** Asks Claude what could be removed from the photo (or one of its versions). */
+export async function suggestItems(photoId: string, fromVersionId: string | null) {
+  const source = await loadSource(photoId, fromVersionId);
+  if (!source) return { items: [] as string[], error: "That photo no longer exists." };
+  try {
+    return { items: await suggestClutter(source, source.photo.space) };
+  } catch (e) {
+    console.warn("[stagely] suggestions failed", e);
+    return { items: [] as string[], error: e instanceof Error ? e.message : "Couldn't look at the photo." };
+  }
+}
+
+/** Chooses which version the gallery shows and staging starts from. Null = the original. */
+export async function setActiveVersion(photoId: string, versionId: string | null) {
+  const db = await getDb();
+  const photo = await db.query.photos.findFirst({ where: eq(schema.photos.id, photoId) });
+  if (!photo) return;
+  if (versionId) {
+    const v = await db.query.photoVersions.findFirst({
+      where: and(eq(schema.photoVersions.id, versionId), eq(schema.photoVersions.photoId, photoId)),
+    });
+    if (!v) return;
+  }
+  await db.update(schema.photos).set({ activeVersionId: versionId }).where(eq(schema.photos.id, photoId));
+  changed(photo.houseId, photoId);
+}
+
+export async function deleteVersion(versionId: string) {
+  const db = await getDb();
+  const version = await db.query.photoVersions.findFirst({ where: eq(schema.photoVersions.id, versionId) });
+  if (!version) return;
+  const photo = await db.query.photos.findFirst({ where: eq(schema.photos.id, version.photoId) });
+  await deleteAsset(version.publicId);
+  await db.delete(schema.photoVersions).where(eq(schema.photoVersions.id, versionId));
+  if (photo?.activeVersionId === versionId) {
+    await db.update(schema.photos).set({ activeVersionId: null }).where(eq(schema.photos.id, photo.id));
+  }
+  if (photo) changed(photo.houseId, photo.id);
+}

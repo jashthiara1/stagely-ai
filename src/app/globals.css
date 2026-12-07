@@ -1,0 +1,186 @@
+/* Stagely design tokens.
+   The photos are the product, so the app stays quiet: gallery white walls,
+   graphite text, one dusk-blue accent, and lamp amber for things that need you. */
+:root {
+  --paper: #f5f6f7;
+  --surface: #ffffff;
+  --ink: #1a1e23;
+  --muted: #5b6570;
+  --line: #dadfe4;
+  --dusk: #2c4a78;
+  --dusk-strong: #213a60;
+  --dusk-tint: #e8eef7;
+  --lamp: #b87716;
+  --lamp-tint: #fbf1e1;
+  --danger: #a8322d;
+
+  --radius-photo: 6px;
+  --radius-control: 8px;
+  --wrap: 1240px;
+  --gutter: clamp(16px, 4vw, 40px);
+
+  /* Type scale (ratio ~1.25) */
+  --t-sm: 0.8125rem;
+  --t-base: 0.9375rem;
+  --t-md: 1.125rem;
+  --t-lg: 1.5rem;
+  --t-xl: clamp(1.75rem, 3.2vw, 2.5rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: var(--t-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--dusk);
+  outline-offset: 2px;
+}
+
+.wrap {
+  width: 100%;
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding-inline: var(--gutter);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: var(--t-base);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.1s ease;
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--dusk);
+  color: #fff;
+}
+.btn-primary:hover {
+  background: var(--dusk-strong);
+}
+.btn-quiet {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.btn-quiet:hover {
+  border-color: var(--muted);
+}
+.btn-danger {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--danger);
+}
+.btn-danger:hover {
+  border-color: var(--danger);
+}
+
+/* Form fields */
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field label {
+  font-weight: 600;
+}
+.field .hint {
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.input:hover {
+  border-color: var(--muted);
+}
+textarea.input {
+  min-height: 96px;
+  resize: vertical;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

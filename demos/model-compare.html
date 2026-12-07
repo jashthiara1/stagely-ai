@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staging model comparison</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#f5f6f7; --ink:#1a1e23; --muted:#5b636d; --dusk:#2c4a78; --tint:#e8eef7; --line:#d9dde2; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:"Schibsted Grotesk", system-ui, sans-serif; padding:32px 24px; }
+  .wrap { max-width:1040px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:28px; align-items:start; }
+  h1 { font-size:22px; font-weight:600; margin:0 0 4px; grid-column:1/-1; }
+  .sub { margin:0 0 8px; color:var(--muted); font-size:15px; grid-column:1/-1; }
+  .compare { position:relative; aspect-ratio:1/1; overflow:hidden; border-radius:10px; background:#e4e7ea; user-select:none; touch-action:none; cursor:ew-resize; }
+  .compare img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
+  .after { clip-path: inset(0 0 0 var(--pos, 50%)); }
+  .bar { position:absolute; top:0; bottom:0; left:var(--pos, 50%); width:2px; margin-left:-1px; background:#fff; }
+  .knob { position:absolute; top:50%; left:var(--pos, 50%); width:40px; height:40px; margin:-20px 0 0 -20px; border-radius:50%; background:#fff; border:0; display:grid; place-items:center; color:var(--dusk); box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:ew-resize; }
+  .knob:focus-visible, .opt:focus-visible { outline:3px solid var(--dusk); outline-offset:2px; }
+  .tag { position:absolute; top:12px; padding:4px 10px; border-radius:999px; font-size:13px; font-weight:500; background:rgba(26,30,35,.72); color:#fff; pointer-events:none; }
+  .tag.l { left:12px; } .tag.r { right:12px; background:var(--dusk); }
+  .list { display:grid; gap:8px; }
+  .opt { text-align:left; font:inherit; color:inherit; background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px; display:grid; grid-template-columns:64px 1fr; gap:12px; align-items:center; cursor:pointer; }
+  .opt:hover { border-color:#b9c0c8; }
+  .opt[aria-pressed="true"] { border-color:var(--dusk); background:var(--tint); }
+  .opt img { width:64px; height:64px; object-fit:cover; border-radius:6px; }
+  .name { font-weight:600; font-size:15px; }
+  .meta { color:var(--muted); font-size:13px; margin-top:2px; }
+  @media (max-width: 820px) { .wrap { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Which model keeps the room intact?</h1>
+  <p class="sub">The same empty living room, the same Scandinavian prompt. Pick a model, then drag across the railing, doors and windows.</p>
+  <div class="compare" id="cmp" style="--pos:50%">
+    <img id="before" alt="Original empty living room">
+    <img id="after" class="after" alt="Staged living room">
+    <span class="tag l">Original</span>
+    <span class="tag r" id="tagR">Staged</span>
+    <div class="bar"></div>
+    <button class="knob" id="knob" role="slider" aria-label="Reveal staged photo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg>
+    </button>
+  </div>
+  <div class="list" id="list"></div>
+</div>
+<script>
+  const base = "https://res.cloudinary.com/dqrodwbv/image/upload/";
+  const tx = "c_fill,w_1280,h_1280,q_auto,f_auto/";
+  const original = "v1796677388/stagely/houses/6682ce20/originals/exh1bixskpl7zroevyan.jpg";
+  const models = [
+    { name: "Nano Banana 2", meta: "Current default · 2K · 8 credits · ~30 s", path: "v1796677441/stagely/houses/6682ce20/staged/06005899-c0c7-4c8d-919a-8dc903d45ab6.jpg" },
+    { name: "FLUX 2 Pro", meta: "1K · 5 credits · 12 s", path: "v1796679610/stagely/test/compare/flux-2-pro-edit-1K.jpg" },
+    { name: "Seedream 5 Lite", meta: "1K · 4 credits · 52 s", path: "v1796679649/stagely/test/compare/seedream-5-lite-edit-1K.jpg" },
+    { name: "GPT Image 2", meta: "1K · 7 credits · 38 s", path: "v1796679635/stagely/test/compare/gpt-image-2-edit-1K.jpg" },
+    { name: "Muse", meta: "1K · 1 credit · 23 s", path: "v1796679593/stagely/test/compare/muse-image-edit-1K.jpg" },
+  ];
+  const cmp = document.getElementById("cmp"), knob = document.getElementById("knob"), after = document.getElementById("after"), list = document.getElementById("list");
+  document.getElementById("before").src = base + tx + original;
+  function pick(i) {
+    after.src = base + tx + models[i].path;
+    document.getElementById("tagR").textContent = models[i].name;
+    list.querySelectorAll(".opt").forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
+  }
+  models.forEach((m, i) => {
+    const b = document.createElement("button");
+    b.className = "opt";
+    b.innerHTML = `<img src="${base}c_fill,w_128,h_128,q_auto,f_auto/${m.path}" alt=""><span><span class="name">${m.name}</span><span class="meta" style="display:block">${m.meta}</span></span>`;
+    b.addEventListener("click", () => pick(i));
+    list.appendChild(b);
+  });
+  pick(0);
+  let pos = 50, dragging = false;
+  function set(p) { pos = Math.max(0, Math.min(100, p)); cmp.style.setProperty("--pos", pos + "%"); knob.setAttribute("aria-valuenow", Math.round(pos)); }
+  function fromEvent(e) { const r = cmp.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); }
+  cmp.addEventListener("pointerdown", e => { dragging = true; cmp.setPointerCapture(e.pointerId); fromEvent(e); });
+  cmp.addEventListener("pointermove", e => { if (dragging) fromEvent(e); });
+  cmp.addEventListener("pointerup", () => dragging = false);
+  cmp.addEventListener("pointercancel", () => dragging = false);
+  knob.addEventListener("keydown", e => {
+    const step = e.shiftKey ? 10 : 2;
+    if (e.key === "ArrowLeft") { set(pos - step); e.preventDefault(); }
+    if (e.key === "ArrowRight") { set(pos + step); e.preventDefault(); }
+    if (e.key === "Home") { set(0); e.preventDefault(); }
+    if (e.key === "End") { set(100); e.preventDefault(); }
+  });
+</script>
+</body>
+</html>

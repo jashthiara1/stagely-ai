@@ -1,0 +1,520 @@
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 28px;
+  align-items: start;
+}
+
+/* ---------- The photo ---------- */
+.stage {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.frame {
+  position: relative;
+  width: 100%;
+  max-height: 72vh;
+  margin-inline: auto;
+  background: #e6e9ec;
+  border-radius: var(--radius-photo);
+  overflow: hidden;
+}
+
+.single,
+.compare img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* A staged image can come back a slightly different shape; cover keeps both layers aligned. */
+.compare img {
+  object-fit: cover;
+}
+
+.compare {
+  position: absolute;
+  inset: 0;
+}
+
+.compare img {
+  position: absolute;
+  inset: 0;
+}
+
+.before {
+  clip-path: inset(0 calc(100% - var(--pos)) 0 0);
+}
+
+.divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--pos);
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(26 30 35 / 0.18);
+  pointer-events: none;
+}
+
+.knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(26 30 35 / 0.3);
+}
+
+.knob::before,
+.knob::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin-top: -5px;
+  border-block: 5px solid transparent;
+}
+.knob::before {
+  left: 7px;
+  border-right: 6px solid var(--ink);
+}
+.knob::after {
+  right: 7px;
+  border-left: 6px solid var(--ink);
+}
+
+.tag {
+  position: absolute;
+  top: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgb(17 20 24 / 0.68);
+  color: #fff;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  pointer-events: none;
+}
+.tagBefore {
+  left: 12px;
+}
+.tagAfter {
+  right: 12px;
+}
+
+.range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.compare:has(.range:focus-visible) .knob {
+  outline: 2px solid var(--dusk);
+  outline-offset: 2px;
+}
+
+/* While Cloudinary works */
+.working {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: end start;
+  padding: 18px;
+  background: rgb(17 20 24 / 0.42);
+  color: #fff;
+}
+
+.working p {
+  display: grid;
+  gap: 2px;
+  font-weight: 600;
+  font-size: var(--t-md);
+}
+.working p span {
+  font-weight: 400;
+  font-size: var(--t-sm);
+  color: #dfe5ea;
+}
+
+.scan {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.16), transparent);
+  animation: scan 2.2s ease-in-out infinite;
+}
+
+@keyframes scan {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+/* ---------- Versions ---------- */
+.versionBar {
+  display: grid;
+  gap: 12px;
+}
+
+.versions {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 4px;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+}
+
+.version {
+  display: grid;
+  gap: 4px;
+  width: 150px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.version img {
+  aspect-ratio: 4 / 3;
+  width: 100%;
+  object-fit: cover;
+  border-radius: var(--radius-photo);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.version:hover img {
+  outline-color: var(--line);
+}
+
+.versionOn img,
+.versionOn:hover img {
+  outline-color: var(--dusk);
+}
+
+.version:disabled {
+  cursor: wait;
+}
+
+.versionLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-weight: 600;
+  font-size: var(--t-sm);
+}
+
+.inGallery {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--dusk-tint);
+  color: var(--dusk);
+  font-size: 0.75rem;
+}
+
+.versionItems {
+  color: var(--muted);
+  font-size: var(--t-sm);
+  line-height: 1.35;
+}
+
+.versionActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Panel ---------- */
+.panel {
+  position: sticky;
+  top: 80px;
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  background: #e7eaed;
+  border-radius: var(--radius-control);
+}
+
+.tabs button {
+  min-height: 38px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+.tabs button:hover {
+  color: var(--ink);
+}
+.tabs .tabOn {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(26 30 35 / 0.12);
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field label {
+  font-weight: 600;
+  font-size: var(--t-sm);
+}
+.field select.input {
+  min-height: 42px;
+  padding-block: 0;
+  cursor: pointer;
+}
+.optional {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.styleSet {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.styleSet legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+  font-size: var(--t-sm);
+}
+
+.styleGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.styleCard {
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  cursor: pointer;
+}
+.styleCard:hover {
+  border-color: var(--muted);
+}
+.styleCard:has(input:focus-visible) {
+  outline: 2px solid var(--dusk);
+  outline-offset: 2px;
+}
+.styleOn,
+.styleOn:hover {
+  border-color: var(--dusk);
+  background: var(--dusk-tint);
+  box-shadow: inset 0 0 0 1px var(--dusk);
+}
+.styleSet:disabled .styleCard {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.swatch {
+  display: flex;
+  margin-bottom: 6px;
+}
+.swatch span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px rgb(26 30 35 / 0.12);
+}
+.swatch span + span {
+  margin-left: -5px;
+}
+
+.styleName {
+  font-weight: 600;
+  font-size: var(--t-sm);
+}
+.styleBlurb {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.panel h3 {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.from {
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.from strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.notice {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--lamp-tint);
+  color: var(--ink);
+}
+
+.addRow {
+  display: flex;
+  gap: 8px;
+}
+
+.chosen {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chosen li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 12px;
+  min-height: 34px;
+  border-radius: 999px;
+  background: var(--dusk);
+  color: #fff;
+  font-weight: 600;
+  font-size: var(--t-sm);
+}
+
+.chosen button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+.chosen button:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+
+.empty,
+.hint {
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+.pickGroup {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.pickHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dusk);
+  font-weight: 600;
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.link:disabled {
+  color: var(--muted);
+  cursor: wait;
+}
+
+.picks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.picks button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+.picks button:hover {
+  border-color: var(--muted);
+}
+.picks .pickOn {
+  background: var(--dusk-tint);
+  border-color: var(--dusk);
+  color: var(--dusk);
+  font-weight: 600;
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 600;
+  font-size: var(--t-sm);
+}
+
+.run {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 4px;
+}
+
+@media (max-width: 900px) {
+  .studio {
+    grid-template-columns: 1fr;
+  }
+  .panel {
+    position: static;
+  }
+}

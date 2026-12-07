@@ -1,0 +1,36 @@
+.page {
+  padding-block: 28px 96px;
+}
+
+.crumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.crumb a {
+  color: var(--muted);
+  text-decoration: none;
+}
+.crumb a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 8px 0 24px;
+}
+
+.head h1 {
+  font-size: var(--t-xl);
+}
+
+.where {
+  color: var(--muted);
+  font-size: var(--t-md);
+}

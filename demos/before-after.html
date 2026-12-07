@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Before and after: living room</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#f5f6f7; --ink:#1a1e23; --muted:#5b636d; --dusk:#2c4a78; --line:#d9dde2; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--paper);
+         color:var(--ink); font-family:"Schibsted Grotesk", system-ui, sans-serif; padding:24px; }
+  .wrap { width:min(640px, 100%); }
+  h1 { font-size:20px; font-weight:600; margin:0 0 4px; }
+  p { margin:0 0 16px; color:var(--muted); font-size:15px; }
+  .compare { position:relative; aspect-ratio:1/1; overflow:hidden; border-radius:10px;
+             background:#e4e7ea; user-select:none; touch-action:none; cursor:ew-resize; }
+  .compare img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
+  .after { clip-path: inset(0 0 0 var(--pos, 50%)); }
+  .bar { position:absolute; top:0; bottom:0; left:var(--pos, 50%); width:2px; margin-left:-1px; background:#fff; }
+  .knob { position:absolute; top:50%; left:var(--pos, 50%); width:40px; height:40px; margin:-20px 0 0 -20px;
+          border-radius:50%; background:#fff; border:0; display:grid; place-items:center;
+          color:var(--dusk); box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:ew-resize; }
+  .knob:focus-visible { outline:3px solid var(--dusk); outline-offset:2px; }
+  .tag { position:absolute; top:12px; padding:4px 10px; border-radius:999px; font-size:13px; font-weight:500;
+         background:rgba(26,30,35,.72); color:#fff; pointer-events:none; }
+  .tag.l { left:12px; } .tag.r { right:12px; background:var(--dusk); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Living room, Scandinavian style</h1>
+  <p>Drag the handle, or use the arrow keys, to compare the original with the staged photo.</p>
+  <div class="compare" id="cmp" style="--pos:50%">
+    <img src="https://res.cloudinary.com/dqrodwbv/image/upload/c_fill,w_1280,h_1280,q_auto,f_auto/v1796677388/stagely/houses/6682ce20/originals/exh1bixskpl7zroevyan.jpg" alt="Original empty living room">
+    <img class="after" src="https://res.cloudinary.com/dqrodwbv/image/upload/c_fill,w_1280,h_1280,q_auto,f_auto/v1796677441/stagely/houses/6682ce20/staged/06005899-c0c7-4c8d-919a-8dc903d45ab6.jpg" alt="Virtually staged living room">
+    <span class="tag l">Original</span>
+    <span class="tag r">Staged</span>
+    <div class="bar"></div>
+    <button class="knob" id="knob" role="slider" aria-label="Reveal staged photo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg>
+    </button>
+  </div>
+</div>
+<script>
+  const cmp = document.getElementById("cmp"), knob = document.getElementById("knob");
+  let pos = 50, dragging = false;
+  function set(p) {
+    pos = Math.max(0, Math.min(100, p));
+    cmp.style.setProperty("--pos", pos + "%");
+    knob.setAttribute("aria-valuenow", Math.round(pos));
+  }
+  function fromEvent(e) { const r = cmp.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); }
+  cmp.addEventListener("pointerdown", e => { dragging = true; cmp.setPointerCapture(e.pointerId); fromEvent(e); });
+  cmp.addEventListener("pointermove", e => { if (dragging) fromEvent(e); });
+  cmp.addEventListener("pointerup", () => dragging = false);
+  cmp.addEventListener("pointercancel", () => dragging = false);
+  knob.addEventListener("keydown", e => {
+    const step = e.shiftKey ? 10 : 2;
+    if (e.key === "ArrowLeft") { set(pos - step); e.preventDefault(); }
+    if (e.key === "ArrowRight") { set(pos + step); e.preventDefault(); }
+    if (e.key === "Home") { set(0); e.preventDefault(); }
+    if (e.key === "End") { set(100); e.preventDefault(); }
+  });
+</script>
+</body>
+</html>

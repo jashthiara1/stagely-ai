@@ -1,0 +1,134 @@
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 36px 20px;
+  border: 1.5px dashed #b9c1c9;
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: center;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.dragging {
+  border-color: var(--dusk);
+  background: var(--dusk-tint);
+}
+
+.dropTitle {
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+
+.dropHint {
+  color: var(--muted);
+  max-width: 52ch;
+  margin-bottom: 8px;
+}
+
+.setup {
+  padding: 24px;
+  border-radius: 10px;
+  background: var(--lamp-tint);
+  border: 1px solid color-mix(in srgb, var(--lamp) 35%, transparent);
+  display: grid;
+  gap: 8px;
+}
+.setup h2 {
+  font-size: var(--t-md);
+}
+.setup code {
+  font-size: 0.9em;
+  background: rgb(255 255 255 / 0.7);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.progress {
+  margin-top: 16px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.progressHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+}
+
+.clear {
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  color: var(--dusk);
+  font-weight: 600;
+  cursor: pointer;
+}
+.clear:hover {
+  text-decoration: underline;
+}
+
+.progress ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.progress li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-sm);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  flex: none;
+  color: var(--muted);
+  text-align: right;
+  display: grid;
+}
+
+.done .state {
+  color: var(--dusk);
+  font-weight: 600;
+}
+.unsorted .state {
+  color: var(--lamp);
+  font-weight: 600;
+}
+.error .state {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.err {
+  font-weight: 400;
+  max-width: 40ch;
+}
+
+.bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--dusk);
+  transition: width 0.2s ease;
+}
