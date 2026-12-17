@@ -4,25 +4,33 @@ import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray } from "drizzle-orm";
+import sharp from "sharp";
 import { getDb, schema } from "@/db";
 import type { Space } from "@/db/schema";
+import { prepare, relight, timeNear, type Scene } from "@/lib/daylight";
 import {
   cleanItemNames,
   deleteAsset,
+  fetchForRelight,
   houseFolder,
+  photoUrl,
   removeObjects,
   ROOMS,
   signUpload,
+  skyMaskUrl,
+  uploadEdit,
+  videoFolder,
 } from "@/lib/cloudinary";
-import { classifyPhoto, suggestClutter } from "@/lib/claude";
-import { generateStaged, type GenerationQuota } from "@/lib/cloudinary";
+import { classifyPhoto, findLights, suggestClutter } from "@/lib/claude";
+import type { GenerationQuota } from "@/lib/cloudinary";
+import { stageRoom } from "@/lib/stageRoom";
 import { MAX_STAGING_NOTES, STAGING_ROOMS, stagingPrompt, styleById } from "@/lib/staging";
 
 // Single-user local MVP: there are no accounts yet, so these actions don't check a user.
 // Add an auth check to every action here when login is added.
 
 function changed(houseId?: string, photoId?: string) {
-  revalidatePath("/");
+  revalidatePath("/houses");
   if (houseId) revalidatePath(`/houses/${houseId}`);
   if (houseId && photoId) revalidatePath(`/houses/${houseId}/photos/${photoId}`);
 }
@@ -75,10 +83,15 @@ export async function deleteHouse(houseId: string) {
   for (const p of photos) {
     await deleteAsset(p.publicId).catch((e) => console.warn("[stagely] delete failed", e));
   }
+  const videos = await db.select().from(schema.videos).where(eq(schema.videos.houseId, houseId));
+  for (const v of videos) {
+    await deleteAsset(v.publicId, "video").catch((e) => console.warn("[stagely] delete failed", e));
+  }
+  await db.delete(schema.videos).where(eq(schema.videos.houseId, houseId));
   await db.delete(schema.photos).where(eq(schema.photos.houseId, houseId));
   await db.delete(schema.houses).where(eq(schema.houses.id, houseId));
   changed();
-  redirect("/");
+  redirect("/houses");
 }
 
 export async function getUploadSignature(houseId: string) {
@@ -259,16 +272,17 @@ export async function stagePhoto(
   const source = await loadSource(photoId, fromVersionId);
   if (!source) return { error: "That photo no longer exists." };
   if (source.photo.space === "exterior") {
-    return { error: "Staging is for interior photos. Exterior photos get dusk shots in a later step." };
+    return { error: "Staging is for interior photos. Use Day to night for exterior photos." };
   }
 
   const versionId = randomUUID();
   let result;
   try {
-    result = await generateStaged({
+    result = await stageRoom({
       source,
       prompt: stagingPrompt({ room, style, notes }),
       houseId: source.photo.houseId,
+      photoId,
       versionId,
     });
   } catch (e) {
@@ -285,16 +299,110 @@ export async function stagePhoto(
     items: [],
     style: style.id,
     notes,
+    issues: result.issues,
     ...result.asset,
     createdAt: new Date(),
   });
-  await db.update(schema.photos).set({ activeVersionId: versionId }).where(eq(schema.photos.id, photoId));
+  // A photo that may have changed the house stays out of the gallery until someone has looked at it.
+  if (result.issues.length === 0) {
+    await db.update(schema.photos).set({ activeVersionId: versionId }).where(eq(schema.photos.id, photoId));
+  }
   // Remember the room if the photo didn't have one yet.
   if (!source.photo.room) {
     await db.update(schema.photos).set({ room }).where(eq(schema.photos.id, photoId));
   }
   changed(source.photo.houseId, photoId);
   return { versionId, quota: result.quota };
+}
+
+/* ---------- Day to night ---------- */
+
+/** The version to relight. One that's already relit goes back to the daytime photo it came from. */
+async function loadDaytime(photoId: string, fromVersionId: string | null) {
+  let source = await loadSource(photoId, fromVersionId);
+  while (source?.version?.kind === "time") source = await loadSource(photoId, source.version.parentVersionId);
+  return source;
+}
+
+export type DaylightSetup =
+  | { error: string }
+  | { error?: undefined; image: string; sky: string | null; scene: Scene };
+
+/** Finds the sky, windows and outdoor lights, so the browser can preview any time of day. */
+export async function prepareDaylight(photoId: string, fromVersionId: string | null): Promise<DaylightSetup> {
+  const source = await loadDaytime(photoId, fromVersionId);
+  if (!source) return { error: "That photo no longer exists." };
+  if (source.photo.space !== "exterior") return { error: "Day to night is for exterior photos." };
+  try {
+    const [sky, scene] = await Promise.all([skyMaskUrl(source), source.photo.scene ?? findLights(source.photo)]);
+    if (!source.photo.scene) {
+      const db = await getDb();
+      await db.update(schema.photos).set({ scene }).where(eq(schema.photos.id, photoId));
+    }
+    return { image: photoUrl(source, { width: 1280 }), sky, scene };
+  } catch (e) {
+    console.warn("[stagely] day to night setup failed", e);
+    return { error: e instanceof Error ? e.message : "Couldn't set up this photo. Try again." };
+  }
+}
+
+/** Relights the full-size photo with the chosen settings and saves it as a new version. */
+export async function saveDaylight(
+  photoId: string,
+  input: { time: number; lights: number },
+  fromVersionId: string | null,
+): Promise<{ versionId?: string; error?: string }> {
+  const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(Number(n) || 0)));
+  const time = clamp(input.time);
+  const lights = clamp(input.lights);
+  if (time === 0) return { error: "Move the slider away from day first." };
+  const source = await loadDaytime(photoId, fromVersionId);
+  if (!source) return { error: "That photo no longer exists." };
+  if (source.photo.space !== "exterior") return { error: "Day to night is for exterior photos." };
+  const scene = source.photo.scene;
+  if (!scene) return { error: "Set up this photo first." };
+
+  let saved;
+  try {
+    const [photo, skyUrl] = await Promise.all([fetchForRelight(source), skyMaskUrl(source)]);
+    const { data, info } = await sharp(photo).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let sky: Buffer | null = null;
+    if (skyUrl) {
+      const res = await fetch(skyUrl);
+      if (!res.ok) throw new Error("Couldn't load the sky outline from Cloudinary. Try again.");
+      sky = await sharp(Buffer.from(await res.arrayBuffer()))
+        .resize(info.width, info.height, { fit: "fill" })
+        .extractChannel(0)
+        .raw()
+        .toBuffer();
+    }
+    const out = Buffer.alloc(data.length);
+    relight(prepare(data, info.width, info.height, sky, scene), time, lights, out);
+    const jpeg = await sharp(out, { raw: { width: info.width, height: info.height, channels: 4 } })
+      .removeAlpha()
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    saved = await uploadEdit(jpeg, { houseId: source.photo.houseId, photoId, tag: "time" });
+  } catch (e) {
+    console.warn("[stagely] day to night failed", e);
+    return { error: e instanceof Error ? e.message : "Couldn't save that version. Try again." };
+  }
+
+  const db = await getDb();
+  const versionId = randomUUID();
+  await db.insert(schema.photoVersions).values({
+    id: versionId,
+    photoId,
+    parentVersionId: source.version?.id ?? null,
+    kind: "time",
+    items: [],
+    style: timeNear(time).id,
+    ...saved,
+    createdAt: new Date(),
+  });
+  await db.update(schema.photos).set({ activeVersionId: versionId }).where(eq(schema.photos.id, photoId));
+  changed(source.photo.houseId, photoId);
+  return { versionId };
 }
 
 /** Asks Claude what could be removed from the photo (or one of its versions). */
@@ -335,4 +443,59 @@ export async function deleteVersion(versionId: string) {
     await db.update(schema.photos).set({ activeVersionId: null }).where(eq(schema.photos.id, photo.id));
   }
   if (photo) changed(photo.houseId, photo.id);
+}
+
+/* ---------- Listing videos ---------- */
+
+export async function getVideoSignature(houseId: string) {
+  const db = await getDb();
+  const house = await db.query.houses.findFirst({ where: eq(schema.houses.id, houseId) });
+  if (!house) throw new Error("That house no longer exists.");
+  return signUpload(houseId, "video");
+}
+
+/** Saves a video the browser just made and uploaded. */
+export async function saveVideo(
+  houseId: string,
+  input: {
+    public_id: string;
+    secure_url: string;
+    format: string;
+    duration: number;
+    bytes: number;
+    title: string;
+    rooms: number;
+  },
+): Promise<{ id?: string; error?: string }> {
+  const ours =
+    input.public_id.startsWith(videoFolder(houseId) + "/") &&
+    input.secure_url.startsWith("https://res.cloudinary.com/");
+  if (!ours) return { error: "That video doesn't belong to this house." };
+  const db = await getDb();
+  const house = await db.query.houses.findFirst({ where: eq(schema.houses.id, houseId) });
+  if (!house) return { error: "That house no longer exists." };
+  const id = randomUUID();
+  await db.insert(schema.videos).values({
+    id,
+    houseId,
+    title: input.title.trim().slice(0, 100) || house.address,
+    rooms: Math.max(0, Math.round(Number(input.rooms) || 0)),
+    publicId: input.public_id,
+    secureUrl: input.secure_url,
+    format: input.format,
+    duration: Number(input.duration) || 0,
+    bytes: Number(input.bytes) || null,
+    createdAt: new Date(),
+  });
+  revalidatePath(`/houses/${houseId}/video`);
+  return { id };
+}
+
+export async function deleteVideo(videoId: string) {
+  const db = await getDb();
+  const video = await db.query.videos.findFirst({ where: eq(schema.videos.id, videoId) });
+  if (!video) return;
+  await deleteAsset(video.publicId, "video");
+  await db.delete(schema.videos).where(eq(schema.videos.id, videoId));
+  revalidatePath(`/houses/${video.houseId}/video`);
 }

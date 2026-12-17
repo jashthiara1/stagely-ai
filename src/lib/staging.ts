@@ -121,6 +121,10 @@ export function stagingPrompt(opts: { room: string; style: StagingStyle; notes?:
     `Keep everything that is part of the house exactly as it is: walls and wall colour, windows, doors, trim, ` +
     `floors, ceiling, light fixtures, built-ins, outlets, the view through the windows, and the camera position, ` +
     `lens and perspective. Do not move, remove, crop or restyle any part of the architecture. ` +
+    `Do not zoom in or out: whatever touches each edge of image [1] must touch the same edge at the same place. ` +
+    `Add only movable furniture and decor. Never build anything: no new walls, half walls, partitions, columns, ` +
+    `windows, doors, fireplaces or built-ins, even to put furniture against. If a piece has no wall behind it, ` +
+    `stand it free or leave it out. Keep every doorway, opening, window and staircase clear and visible. ` +
     `Furniture must be realistically scaled to the room, rest on the floor with natural contact shadows, ` +
     `leave walkways clear, and match the direction and colour of the existing light. ` +
     `Photorealistic, like professional real estate photography. No people, no text, no watermarks.`

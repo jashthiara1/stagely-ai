@@ -47,13 +47,28 @@ const BOOTSTRAP = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS photo_versions_photo_idx ON photo_versions(photo_id)`,
+  `CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    house_id TEXT NOT NULL REFERENCES houses(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    rooms INTEGER NOT NULL,
+    public_id TEXT NOT NULL,
+    secure_url TEXT NOT NULL,
+    format TEXT NOT NULL,
+    duration REAL NOT NULL,
+    bytes INTEGER,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS videos_house_idx ON videos(house_id)`,
 ];
 
 // Columns added after a table first shipped. Each is added once if it's missing.
 const ADDED_COLUMNS: { table: string; column: string; sql: string }[] = [
   { table: "photos", column: "active_version_id", sql: "ALTER TABLE photos ADD COLUMN active_version_id TEXT" },
+  { table: "photos", column: "scene", sql: "ALTER TABLE photos ADD COLUMN scene TEXT" },
   { table: "photo_versions", column: "style", sql: "ALTER TABLE photo_versions ADD COLUMN style TEXT" },
   { table: "photo_versions", column: "notes", sql: "ALTER TABLE photo_versions ADD COLUMN notes TEXT" },
+  { table: "photo_versions", column: "issues", sql: "ALTER TABLE photo_versions ADD COLUMN issues TEXT" },
 ];
 
 type Db = ReturnType<typeof drizzle<typeof schema>>;

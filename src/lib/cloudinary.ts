@@ -1,5 +1,6 @@
 import "server-only";
-import { v2 as cloudinary } from "cloudinary";
+import { v2 as cloudinary, type UploadApiResponse } from "cloudinary";
+import type { Ratio } from "@/lib/frame";
 
 // The SDK reads CLOUDINARY_URL from the environment on its own.
 export function cloudinaryConfigured(): boolean {
@@ -26,16 +27,20 @@ export function houseFolder(houseId: string) {
 }
 
 /** Signs a browser upload so the file goes straight to Cloudinary. */
-export function signUpload(houseId: string) {
+export function videoFolder(houseId: string) {
+  return `stagely/houses/${houseId}/videos`;
+}
+
+export function signUpload(houseId: string, kind: "image" | "video" = "image") {
   const { cloudName, apiKey, apiSecret } = creds();
   const params = {
     timestamp: Math.round(Date.now() / 1000),
-    folder: houseFolder(houseId),
+    folder: kind === "video" ? videoFolder(houseId) : houseFolder(houseId),
     tags: `stagely,house_${houseId}`,
   };
   const signature = cloudinary.utils.api_sign_request(params, apiSecret);
   return {
-    url: `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+    url: `https://api.cloudinary.com/v1_1/${cloudName}/${kind}/upload`,
     fields: { ...params, api_key: apiKey, signature },
   };
 }
@@ -61,9 +66,9 @@ export function photoUrl(
   });
 }
 
-export async function deleteAsset(publicId: string) {
+export async function deleteAsset(publicId: string, kind: "image" | "video" = "image") {
   creds();
-  await cloudinary.uploader.destroy(publicId, { invalidate: true });
+  await cloudinary.uploader.destroy(publicId, { invalidate: true, resource_type: kind });
 }
 
 export const ROOMS = {
@@ -164,23 +169,13 @@ export async function removeObjects(opts: {
 
 export type GenerationQuota = { used: number; remaining: number; limit: number };
 
-/** The output shape closest to the photo's, from the ratios every model supports. */
-function nearestAspect(width: number, height: number) {
-  const ratios = { "1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16, "4:3": 4 / 3, "3:4": 3 / 4 } as const;
-  const r = width / height;
-  let best: keyof typeof ratios = "4:3";
-  for (const k of Object.keys(ratios) as (keyof typeof ratios)[]) {
-    if (Math.abs(Math.log(ratios[k] / r)) < Math.abs(Math.log(ratios[best] / r))) best = k;
-  }
-  return best;
-}
-
 /**
  * Sends the photo and the staging prompt to Cloudinary's image-to-image generation and
  * saves the result as a new asset in the house's staged folder.
  */
 export async function generateStaged(opts: {
-  source: { assetId: string; width: number; height: number };
+  assetId: string;
+  ratio: Ratio;
   prompt: string;
   houseId: string;
   versionId: string;
@@ -194,8 +189,8 @@ export async function generateStaged(opts: {
     },
     body: JSON.stringify({
       prompt: opts.prompt,
-      reference_images: [{ source_type: "managed_asset", asset_id: opts.source.assetId }],
-      image_size: { aspect_ratio: nearestAspect(opts.source.width, opts.source.height), resolution: "2K" },
+      reference_images: [{ source_type: "managed_asset", asset_id: opts.assetId }],
+      image_size: { aspect_ratio: opts.ratio, resolution: "2K" },
       format: "jpeg",
       target: { target_type: "managed_asset", public_id: `stagely/houses/${opts.houseId}/staged/${opts.versionId}` },
     }),
@@ -232,4 +227,72 @@ export async function generateStaged(opts: {
     },
     quota,
   };
+}
+
+/* ---------- Day to night: find the sky, then save the relit photo ---------- */
+
+// Both files come through Cloudinary's transformations, so they share one size and orientation.
+const RELIGHT_SIZE = "c_limit,w_4000,h_4000";
+
+/** Outlines the sky as a black and white image. Returns null if the photo has no sky in it. */
+export async function skyMaskUrl(photo: { publicId: string; secureUrl: string }): Promise<string | null> {
+  const { cloudName } = creds();
+  const url = `https://res.cloudinary.com/${cloudName}/image/upload/c_limit,w_2000,h_2000/e_extract:prompt_the%20sky;mode_mask/f_png/${photo.publicId}`;
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+    if (res.ok) return url;
+    const reason = res.headers.get("x-cld-error") ?? "";
+    if (res.status === 400 && /invalid input for extract/i.test(reason)) return null;
+    if (res.status !== 423 && res.status !== 420) {
+      console.warn("[stagely] finding the sky failed", res.status, reason);
+      throw new Error("Cloudinary couldn't find the sky in this photo. Try again.");
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+  throw new Error("Finding the sky is taking longer than usual. Try again in a minute.");
+}
+
+/** The photo at full size, ready to relight. */
+export async function fetchForRelight(photo: { publicId: string }) {
+  const { cloudName } = creds();
+  const res = await fetch(
+    `https://res.cloudinary.com/${cloudName}/image/upload/${RELIGHT_SIZE}/f_jpg,q_95/${photo.publicId}`,
+    { cache: "no-store" },
+  );
+  if (!res.ok) throw new Error("Couldn't load the photo from Cloudinary. Try again.");
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/** Saves an image made by Stagely as a new asset in the house's edits folder. */
+export async function uploadEdit(image: Buffer, opts: { houseId: string; photoId: string; tag: string }) {
+  creds();
+  const saved = await new Promise<UploadApiResponse>((resolve, reject) => {
+    cloudinary.uploader
+      .upload_stream(
+        {
+          folder: `stagely/houses/${opts.houseId}/edits`,
+          tags: ["stagely", `house_${opts.houseId}`, `photo_${opts.photoId}`, opts.tag],
+        },
+        (error, result) => (result ? resolve(result) : reject(new Error(error?.message ?? "The upload failed."))),
+      )
+      .end(image);
+  });
+  return {
+    publicId: saved.public_id,
+    assetId: saved.asset_id as string,
+    secureUrl: saved.secure_url,
+    width: saved.width,
+    height: saved.height,
+  };
+}
+
+/* ---------- Videos ---------- */
+
+/** A link that downloads the video as an MP4, whatever the browser recorded. */
+export function videoDownloadUrl(video: { secureUrl: string; format: string }) {
+  const asMp4 = video.format === "mp4" ? "" : "f_mp4,vc_h264/";
+  return video.secureUrl
+    .replace("/upload/", `/upload/${asMp4}fl_attachment:listing-video/`)
+    .replace(/\.\w+$/, ".mp4");
 }

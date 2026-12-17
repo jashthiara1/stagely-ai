@@ -38,9 +38,9 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.92);
-  color: var(--dusk);
-  font-size: 0.75rem;
-  font-weight: 600;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 .edit {
@@ -52,14 +52,14 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface);
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
   text-decoration: none;
 }
 
 .edit:hover {
-  border-color: var(--dusk);
-  color: var(--dusk);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .controls {
@@ -81,7 +81,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
   color: var(--muted);
   cursor: pointer;
@@ -124,7 +124,7 @@
 .unsortedNote {
   flex: 1;
   color: var(--lamp);
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
 }
 
@@ -157,7 +157,7 @@
   max-height: 94vh;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 16px;
   background: #111418;
   color: #fff;
 }
@@ -172,7 +172,7 @@
   align-items: center;
   gap: 16px;
   padding: 10px 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dims {
@@ -197,7 +197,7 @@
   background: transparent;
   color: #fff;
   text-decoration: none;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 

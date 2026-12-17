@@ -1,17 +1,29 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { cleanUpPhoto, deleteVersion, setActiveVersion, stagePhoto, suggestItems } from "@/app/actions";
+import {
+  cleanUpPhoto,
+  deleteVersion,
+  prepareDaylight,
+  saveDaylight,
+  setActiveVersion,
+  stagePhoto,
+  suggestItems,
+} from "@/app/actions";
 import type { Space } from "@/db/schema";
+import { timeNear, TIMES, type Scene } from "@/lib/daylight";
 import { MAX_STAGING_NOTES, STAGING_ROOMS, STYLES, type StyleId } from "@/lib/staging";
+import DaylightPreview from "./DaylightPreview";
 import styles from "./PhotoStudio.module.css";
 
 export type StudioVersion = {
   id: string | null; // null = the original upload
-  kind: "original" | "cleanup" | "staging";
+  kind: "original" | "cleanup" | "staging" | "time";
   label: string;
-  /** Under the label: what was removed, or the style it was staged in. */
+  /** Under the label: what was removed, the style it was staged in, or the time of day. */
   detail: string | null;
+  /** Staging: ways the house itself may have changed. Empty = none found. */
+  issues: string[];
   parentId: string | null;
   width: number;
   height: number;
@@ -20,7 +32,8 @@ export type StudioVersion = {
   full: string;
 };
 
-type Tool = "stage" | "cleanup";
+type Tool = "stage" | "time" | "cleanup";
+const TOOL_NAMES: Record<Tool, string> = { stage: "Stage", time: "Day to night", cleanup: "Clean up" };
 type Quota = { used: number; remaining: number; limit: number };
 
 const MAX_ITEMS = 6;
@@ -51,7 +64,9 @@ export default function PhotoStudio({
   activeId: string | null;
   configured: boolean;
 }) {
-  const [tool, setTool] = useState<Tool>(space === "exterior" ? "cleanup" : "stage");
+  // Rooms get furniture, exteriors get an evening sky, and either can be cleaned up.
+  const tools: Tool[] = [space === "exterior" ? "time" : "stage", "cleanup"];
+  const [tool, setTool] = useState<Tool>(tools[0]);
   const [selectedId, setSelectedId] = useState<string | null>(activeId);
   const selected = versions.find((v) => v.id === selectedId) ?? versions[0];
   const before = selected.id ? (versions.find((v) => v.id === selected.parentId) ?? versions[0]) : null;
@@ -72,6 +87,18 @@ export default function PhotoStudio({
   const [styleId, setStyleId] = useState<StyleId | null>(null);
   const [notes, setNotes] = useState("");
   const [quota, setQuota] = useState<Quota | null>(null);
+
+  // Day to night. A version that's already relit is adjusted from the daytime photo it came from.
+  let daytime = selected;
+  while (daytime.kind === "time") daytime = versions.find((v) => v.id === daytime.parentId) ?? versions[0];
+  const [setup, setSetup] = useState<{ fromId: string | null; image: string; sky: string | null; scene: Scene } | null>(
+    null,
+  );
+  const [time, setTime] = useState(67);
+  const [lights, setLights] = useState(80);
+  const [adjusting, setAdjusting] = useState(false);
+  const daylight = setup && setup.fromId === daytime.id ? setup : null;
+  const previewing = tool === "time" && adjusting && daylight !== null;
 
   const busy = running || suggesting || saving;
   const common = COMMON[space === "exterior" ? "exterior" : "interior"];
@@ -114,13 +141,38 @@ export default function PhotoStudio({
     setError(null);
     setWorking({
       title: `Staging the ${room.toLowerCase()} in ${style.name} style`,
-      time: "This usually takes 20 to 60 seconds.",
+      time: "This usually takes 30 to 90 seconds, including a check that the room didn't change.",
     });
     startRunning(async () => {
       const res = await stagePhoto(photoId, { style: style.id, room, notes }, selected.id);
       setWorking(null);
       if (res.quota) setQuota(res.quota);
       if (res.error) return setError(res.error);
+      if (res.versionId) setSelectedId(res.versionId);
+    });
+  };
+
+  const setUpDaylight = () => {
+    const fromId = daytime.id;
+    setError(null);
+    setWorking({ title: "Finding the sky, windows and lights", time: "This usually takes 10 to 30 seconds." });
+    startRunning(async () => {
+      const res = await prepareDaylight(photoId, fromId);
+      setWorking(null);
+      if (res.error !== undefined) return setError(res.error);
+      setSetup({ fromId, image: res.image, sky: res.sky, scene: res.scene });
+      setAdjusting(true);
+    });
+  };
+
+  const runDaylight = () => {
+    setError(null);
+    setWorking({ title: "Saving the full-size photo", time: "This usually takes 5 to 20 seconds." });
+    startRunning(async () => {
+      const res = await saveDaylight(photoId, { time, lights }, daytime.id);
+      setWorking(null);
+      if (res.error) return setError(res.error);
+      setAdjusting(false);
       if (res.versionId) setSelectedId(res.versionId);
     });
   };
@@ -147,7 +199,21 @@ export default function PhotoStudio({
           style={{ aspectRatio: `${selected.width} / ${selected.height}` }}
           aria-busy={running}
         >
-          {before ? (
+          {previewing ? (
+            <DaylightPreview
+              image={daylight.image}
+              sky={daylight.sky}
+              scene={daylight.scene}
+              time={time}
+              lights={lights}
+              label={`${daytime.label} photo, previewed at ${timeName(time).toLowerCase()}`}
+              className={styles.single}
+              onError={() => {
+                setAdjusting(false);
+                setError("The preview couldn't load. Check your connection and try again.");
+              }}
+            />
+          ) : before ? (
             <Compare key={selected.id} before={before} after={selected} />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
@@ -164,6 +230,22 @@ export default function PhotoStudio({
           )}
         </div>
 
+        {selected.issues.length > 0 && !previewing && !running && (
+          <div className={styles.warning} role="status">
+            <strong>Check this photo before you use it</strong>
+            <ul>
+              {selected.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+            <p>
+              {selected.id === activeId
+                ? "You chose to show it in the gallery anyway."
+                : "It isn't in the gallery. Stage the room again, or show it in the gallery if it looks right to you."}
+            </p>
+          </div>
+        )}
+
         <div className={styles.versionBar}>
           <ol className={styles.versions} aria-label="Versions">
             {versions.map((v) => {
@@ -178,6 +260,7 @@ export default function PhotoStudio({
                     onClick={() => {
                       setSelectedId(v.id);
                       setSuggested(null);
+                      setAdjusting(false);
                     }}
                     disabled={running}
                   >
@@ -229,7 +312,7 @@ export default function PhotoStudio({
 
       <aside className={styles.panel} aria-label="Edit this photo">
         <div className={styles.tabs} role="group" aria-label="Tool">
-          {(["stage", "cleanup"] as const).map((t) => (
+          {tools.map((t) => (
             <button
               key={t}
               type="button"
@@ -238,13 +321,13 @@ export default function PhotoStudio({
               onClick={() => switchTool(t)}
               disabled={running}
             >
-              {t === "stage" ? "Stage" : "Clean up"}
+              {TOOL_NAMES[t]}
             </button>
           ))}
         </div>
 
         <p className={styles.from}>
-          Starts from <strong>{selected.label.toLowerCase()}</strong>. The original is never changed.
+          Starts from <strong>{(tool === "time" ? daytime : selected).label.toLowerCase()}</strong>. The original is never changed.
         </p>
 
         {!configured ? (
@@ -252,99 +335,199 @@ export default function PhotoStudio({
             Connect Cloudinary to edit photos. Add CLOUDINARY_URL to stagely/.env.local and restart the app.
           </p>
         ) : tool === "stage" ? (
-          space === "exterior" ? (
-            <p className={styles.notice}>
-              Staging is for interior photos. Dusk shots for exteriors come in a later step. You can still clean up
-              this photo.
-            </p>
-          ) : (
-            <>
-              {selected.kind === "staging" && (
-                <p className={styles.hint}>
-                  This version is already staged. Staging it again adds to what’s there; to restage, pick an earlier
-                  version first.
-                </p>
-              )}
-
-              <div className={styles.field}>
-                <label htmlFor="stage-room">Room</label>
-                <select
-                  id="stage-room"
-                  className="input"
-                  value={room}
-                  onChange={(e) => setRoom(e.target.value)}
-                  disabled={running}
-                >
-                  <option value="">Choose the room…</option>
-                  {STAGING_ROOMS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <fieldset className={styles.styleSet} disabled={running}>
-                <legend>Style</legend>
-                <div className={styles.styleGrid}>
-                  {STYLES.map((s) => (
-                    <label key={s.id} className={`${styles.styleCard} ${styleId === s.id ? styles.styleOn : ""}`}>
-                      <input
-                        type="radio"
-                        name="style"
-                        value={s.id}
-                        checked={styleId === s.id}
-                        onChange={() => setStyleId(s.id)}
-                        className="visually-hidden"
-                      />
-                      <span className={styles.swatch} aria-hidden>
-                        {s.swatch.map((c) => (
-                          <span key={c} style={{ background: c }} />
-                        ))}
-                      </span>
-                      <span className={styles.styleName}>{s.name}</span>
-                      <span className={styles.styleBlurb}>{s.blurb}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-
-              <div className={styles.field}>
-                <label htmlFor="stage-notes">
-                  Anything specific? <span className={styles.optional}>Optional</span>
-                </label>
-                <textarea
-                  id="stage-notes"
-                  className="input"
-                  rows={2}
-                  maxLength={MAX_STAGING_NOTES}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="For example: a queen bed facing the window"
-                  disabled={running}
-                />
-              </div>
-
-              {error && (
-                <p className={styles.error} role="alert">
-                  {error}
-                </p>
-              )}
-
-              <button
-                type="button"
-                className={`btn btn-primary ${styles.run}`}
-                onClick={runStaging}
-                disabled={!room || !styleId || busy}
-              >
-                {running ? "Staging…" : "Stage room"}
-              </button>
+          <>
+            {selected.kind === "staging" && (
               <p className={styles.hint}>
-                Uses Cloudinary image generation credits.
-                {quota && ` That one used ${quota.used}; ${quota.remaining} of ${quota.limit} left this month.`}
+                This version is already staged. Staging it again adds to what’s there; to restage, pick an earlier
+                version first.
               </p>
-            </>
-          )
+            )}
+
+            <div className={styles.field}>
+              <label htmlFor="stage-room">Room</label>
+              <select
+                id="stage-room"
+                className="input"
+                value={room}
+                onChange={(e) => setRoom(e.target.value)}
+                disabled={running}
+              >
+                <option value="">Choose the room…</option>
+                {STAGING_ROOMS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <fieldset className={styles.styleSet} disabled={running}>
+              <legend>Style</legend>
+              <div className={styles.styleGrid}>
+                {STYLES.map((s) => (
+                  <label key={s.id} className={`${styles.styleCard} ${styleId === s.id ? styles.styleOn : ""}`}>
+                    <input
+                      type="radio"
+                      name="style"
+                      value={s.id}
+                      checked={styleId === s.id}
+                      onChange={() => setStyleId(s.id)}
+                      className="visually-hidden"
+                    />
+                    <span className={styles.swatch} aria-hidden>
+                      {s.swatch.map((c) => (
+                        <span key={c} style={{ background: c }} />
+                      ))}
+                    </span>
+                    <span className={styles.styleName}>{s.name}</span>
+                    <span className={styles.styleBlurb}>{s.blurb}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className={styles.field}>
+              <label htmlFor="stage-notes">
+                Anything specific? <span className={styles.optional}>Optional</span>
+              </label>
+              <textarea
+                id="stage-notes"
+                className="input"
+                rows={2}
+                maxLength={MAX_STAGING_NOTES}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="For example: a queen bed facing the window"
+                disabled={running}
+              />
+            </div>
+
+            {error && (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="button"
+              className={`btn btn-primary ${styles.run}`}
+              onClick={runStaging}
+              disabled={!room || !styleId || busy}
+            >
+              {running ? "Staging…" : "Stage room"}
+            </button>
+            <p className={styles.hint}>
+              Uses Cloudinary image generation credits.
+              {quota && ` That one used ${quota.used}; ${quota.remaining} of ${quota.limit} left this month.`}
+            </p>
+          </>
+        ) : tool === "time" ? (
+          <>
+            {!daylight ? (
+              <>
+                <p className={styles.hint}>
+                  Turn this photo into a golden hour, dusk or night shot. Stagely finds the sky, windows and outdoor
+                  lights first, then you adjust the time yourself.
+                </p>
+                {error && (
+                  <p className={styles.error} role="alert">
+                    {error}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className={`btn btn-primary ${styles.run}`}
+                  onClick={setUpDaylight}
+                  disabled={busy}
+                >
+                  {running ? "Looking…" : "Start"}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className={styles.field}>
+                  <div className={styles.sliderHead}>
+                    <label htmlFor="time">Time of day</label>
+                    <span>{timeName(time)}</span>
+                  </div>
+                  <input
+                    id="time"
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={time}
+                    aria-valuetext={timeName(time)}
+                    onChange={(e) => {
+                      setTime(Number(e.target.value));
+                      setAdjusting(true);
+                    }}
+                    disabled={running}
+                    className={styles.timeRange}
+                  />
+                  <ul className={styles.picks} aria-label="Times">
+                    {TIMES.map((t) => (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          aria-pressed={time === t.value}
+                          className={time === t.value ? styles.pickOn : undefined}
+                          onClick={() => {
+                            setTime(t.value);
+                            setAdjusting(true);
+                          }}
+                          disabled={running}
+                        >
+                          {t.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className={styles.field}>
+                  <div className={styles.sliderHead}>
+                    <label htmlFor="lights">House lights</label>
+                    <span>{lights === 0 ? "Off" : `${lights}%`}</span>
+                  </div>
+                  <input
+                    id="lights"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={lights}
+                    onChange={(e) => {
+                      setLights(Number(e.target.value));
+                      setAdjusting(true);
+                    }}
+                    disabled={running}
+                    className={styles.plainRange}
+                  />
+                </div>
+
+                {daylight.sky === null && (
+                  <p className={styles.hint}>Stagely found no sky in this photo, so only the light changes.</p>
+                )}
+                {daylight.scene.panes.length + daylight.scene.lamps.length === 0 && (
+                  <p className={styles.hint}>Stagely found no windows or lamps to light in this photo.</p>
+                )}
+                {error && (
+                  <p className={styles.error} role="alert">
+                    {error}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className={`btn btn-primary ${styles.run}`}
+                  onClick={runDaylight}
+                  disabled={time === 0 || busy}
+                >
+                  {running ? "Saving…" : "Save this version"}
+                </button>
+                <p className={styles.hint}>Only the light and sky change. The house stays exactly as photographed.</p>
+              </>
+            )}
+          </>
         ) : (
           <>
             <form onSubmit={onAdd} className={styles.addRow}>
@@ -430,6 +613,11 @@ export default function PhotoStudio({
   );
 }
 
+/** What to call a slider position. */
+function timeName(value: number) {
+  return value < 10 ? "Day" : timeNear(value).name;
+}
+
 function Picks({
   names,
   has,
@@ -471,7 +659,9 @@ function Compare({ before, after }: { before: StudioVersion; after: StudioVersio
   const alt =
     after.kind === "staging"
       ? `${after.label}, virtually staged${after.detail ? ` in ${after.detail} style` : ""}`
-      : `${after.label}${after.detail ? `, with ${after.detail} removed` : ""}`;
+      : after.kind === "time"
+        ? `${after.label}, changed to ${after.detail?.toLowerCase() ?? "evening"}`
+        : `${after.label}${after.detail ? `, with ${after.detail} removed` : ""}`;
   return (
     <div className={styles.compare} style={{ ["--pos" as string]: `${pos}%` }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}

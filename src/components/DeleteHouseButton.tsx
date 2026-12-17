@@ -13,7 +13,7 @@ export default function DeleteHouseButton({ houseId, photoCount }: { houseId: st
       onClick={() => {
         const what =
           photoCount > 0
-            ? `Delete this house and its ${photoCount} photo${photoCount === 1 ? "" : "s"}? The photos are also removed from your Cloudinary account.`
+            ? `Delete this house and its ${photoCount} photo${photoCount === 1 ? "" : "s"}? The photos and any listing videos are also removed from your Cloudinary account.`
             : "Delete this house?";
         if (!confirm(what)) return;
         startTransition(async () => {

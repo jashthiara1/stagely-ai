@@ -99,7 +99,7 @@
   background: rgb(17 20 24 / 0.68);
   color: #fff;
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 500;
   pointer-events: none;
 }
 .tagBefore {
@@ -120,7 +120,7 @@
 }
 
 .compare:has(.range:focus-visible) .knob {
-  outline: 2px solid var(--dusk);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -138,7 +138,7 @@
 .working p {
   display: grid;
   gap: 2px;
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-md);
 }
 .working p span {
@@ -165,6 +165,25 @@
 }
 
 /* ---------- Versions ---------- */
+.warning {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--lamp-tint);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+
+.warning ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.warning p {
+  margin: 0;
+}
+
 .versionBar {
   display: grid;
   gap: 12px;
@@ -194,7 +213,7 @@
   aspect-ratio: 4 / 3;
   width: 100%;
   object-fit: cover;
-  border-radius: var(--radius-photo);
+  border-radius: var(--radius-control);
   outline: 2px solid transparent;
   outline-offset: 2px;
 }
@@ -205,7 +224,7 @@
 
 .versionOn img,
 .versionOn:hover img {
-  outline-color: var(--dusk);
+  outline-color: var(--accent);
 }
 
 .version:disabled {
@@ -218,16 +237,16 @@
   align-items: center;
   gap: 6px;
   margin-top: 4px;
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
 }
 
 .inGallery {
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--dusk-tint);
-  color: var(--dusk);
-  font-size: 0.75rem;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 0.8125rem;
 }
 
 .versionItems {
@@ -251,7 +270,7 @@
   padding: 20px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 16px;
 }
 
 .tabs {
@@ -269,7 +288,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 .tabs button:hover {
@@ -286,7 +305,7 @@
   gap: 6px;
 }
 .field label {
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
 }
 .field select.input {
@@ -299,6 +318,69 @@
   font-weight: 400;
 }
 
+.sliderHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: var(--t-sm);
+}
+.sliderHead span {
+  color: var(--muted);
+}
+
+/* The track runs through the sky's own colours, from midday to night. */
+.timeRange,
+.plainRange {
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.timeRange {
+  --track: linear-gradient(90deg, #8fb8e0, #f5b77c 33%, #b0677e 60%, #33406f 74%, #0c1226);
+}
+.plainRange {
+  --track: linear-gradient(90deg, #d5dade, #f0b45c);
+}
+.timeRange::-webkit-slider-runnable-track,
+.plainRange::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--track);
+}
+.timeRange::-moz-range-track,
+.plainRange::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--track);
+}
+.timeRange::-webkit-slider-thumb,
+.plainRange::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -6px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+.timeRange::-moz-range-thumb,
+.plainRange::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+.timeRange:focus-visible,
+.plainRange:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+
 .styleSet {
   margin: 0;
   padding: 0;
@@ -308,7 +390,7 @@
 .styleSet legend {
   margin-bottom: 6px;
   padding: 0;
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
 }
 
@@ -331,14 +413,14 @@
   border-color: var(--muted);
 }
 .styleCard:has(input:focus-visible) {
-  outline: 2px solid var(--dusk);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .styleOn,
 .styleOn:hover {
-  border-color: var(--dusk);
-  background: var(--dusk-tint);
-  box-shadow: inset 0 0 0 1px var(--dusk);
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .styleSet:disabled .styleCard {
   cursor: not-allowed;
@@ -361,18 +443,18 @@
 }
 
 .styleName {
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
 }
 .styleBlurb {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.35;
 }
 
 .panel h3 {
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -382,7 +464,7 @@
 }
 .from strong {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .notice {
@@ -413,9 +495,9 @@
   padding: 0 4px 0 12px;
   min-height: 34px;
   border-radius: 999px;
-  background: var(--dusk);
-  color: #fff;
-  font-weight: 600;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 500;
   font-size: var(--t-sm);
 }
 
@@ -427,11 +509,11 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #fff;
+  color: inherit;
   cursor: pointer;
 }
 .chosen button:hover {
-  background: rgb(255 255 255 / 0.18);
+  background: rgb(4 35 26 / 0.14);
 }
 
 .empty,
@@ -457,8 +539,8 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--dusk);
-  font-weight: 600;
+  color: var(--accent);
+  font-weight: 500;
   font-size: var(--t-sm);
   cursor: pointer;
 }
@@ -492,15 +574,15 @@
   border-color: var(--muted);
 }
 .picks .pickOn {
-  background: var(--dusk-tint);
-  border-color: var(--dusk);
-  color: var(--dusk);
-  font-weight: 600;
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .error {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--t-sm);
 }
 

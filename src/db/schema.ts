@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import type { Scene } from "@/lib/daylight";
 
 export const houses = sqliteTable("houses", {
   id: text("id").primaryKey(),
@@ -31,13 +32,15 @@ export const photos = sqliteTable("photos", {
   spaceSource: text("space_source").$type<"ai" | "user">(),
   // The edited version shown in the gallery and used for staging. Null = the original.
   activeVersionId: text("active_version_id"),
+  // Exterior photos: where the windows and outdoor lights are, for day to night. Null = not looked at yet.
+  scene: text("scene", { mode: "json" }).$type<Scene>(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
 
-export type VersionKind = "cleanup" | "staging";
+export type VersionKind = "cleanup" | "staging" | "time";
 
 /**
- * An edited copy of a photo: clutter removed, or virtually staged. Each one is its own Cloudinary
+ * An edited copy of a photo: clutter removed, virtually staged, or relit for dusk. Each one is its own Cloudinary
  * asset, so the next edit or the staging step can start from it.
  */
 export const photoVersions = sqliteTable("photo_versions", {
@@ -48,11 +51,13 @@ export const photoVersions = sqliteTable("photo_versions", {
   // The version this edit was made from. Null = made from the original.
   parentVersionId: text("parent_version_id"),
   kind: text("kind").$type<VersionKind>().notNull(),
-  // Clean up: what was removed, as a JSON array of strings. Staging: [].
+  // Clean up: what was removed, as a JSON array of strings. Otherwise [].
   items: text("items", { mode: "json" }).$type<string[]>().notNull(),
-  // Staging only: the furniture style id and any extra instructions.
+  // Staging: the furniture style id and any extra instructions. Day to night: the time id.
   style: text("style"),
   notes: text("notes"),
+  // Staging: changes to the house itself that the check found. [] = passed. Null = made before the check existed.
+  issues: text("issues", { mode: "json" }).$type<string[]>(),
   publicId: text("public_id").notNull(),
   assetId: text("asset_id").notNull(),
   secureUrl: text("secure_url").notNull(),
@@ -61,6 +66,24 @@ export const photoVersions = sqliteTable("photo_versions", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+/** A finished vertical listing video, stored in Cloudinary. */
+export const videos = sqliteTable("videos", {
+  id: text("id").primaryKey(),
+  houseId: text("house_id")
+    .notNull()
+    .references(() => houses.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  // How many staged rooms it shows.
+  rooms: integer("rooms").notNull(),
+  publicId: text("public_id").notNull(),
+  secureUrl: text("secure_url").notNull(),
+  format: text("format").notNull(),
+  duration: real("duration").notNull(),
+  bytes: integer("bytes"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export type House = typeof houses.$inferSelect;
 export type Photo = typeof photos.$inferSelect;
 export type PhotoVersion = typeof photoVersions.$inferSelect;
+export type Video = typeof videos.$inferSelect;

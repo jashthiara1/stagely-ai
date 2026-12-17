@@ -75,3 +75,64 @@ export async function getPhotoDetail(houseId: string, photoId: string) {
     .orderBy(asc(schema.photoVersions.createdAt));
   return { house, photo, versions };
 }
+
+export type ReelSource = {
+  photo: Photo;
+  /** The picture the change was made from: the empty room, or the exterior by day. */
+  before: Photo | PhotoVersion | null;
+  after: Photo | PhotoVersion;
+  kind: "staged" | "relit" | "plain";
+};
+
+/** What a listing video can use: every staged room, and exterior photos for the opening shot. */
+export async function getReelData(houseId: string) {
+  const data = await getHouse(houseId);
+  if (!data) return null;
+  const db = await getDb();
+  const ids = data.photos.map((p) => p.id);
+  const versions = ids.length
+    ? await db
+        .select()
+        .from(schema.photoVersions)
+        .where(inArray(schema.photoVersions.photoId, ids))
+        .orderBy(asc(schema.photoVersions.createdAt))
+    : [];
+  const videos = await db
+    .select()
+    .from(schema.videos)
+    .where(eq(schema.videos.houseId, houseId))
+    .orderBy(desc(schema.videos.createdAt));
+
+  /** Steps back past every edit of this kind to what came before. */
+  const beforeOf = (photo: Photo, v: PhotoVersion): Photo | PhotoVersion => {
+    let cur: PhotoVersion | undefined = v;
+    while (cur && cur.kind === v.kind) {
+      const parentId: string | null = cur.parentVersionId;
+      cur = parentId ? versions.find((x) => x.id === parentId) : undefined;
+    }
+    return cur ?? photo;
+  };
+
+  const rooms: ReelSource[] = [];
+  const exteriors: ReelSource[] = [];
+  for (const photo of data.photos) {
+    const active = photo.active;
+    if (photo.space === "exterior") {
+      const relit = active?.kind === "time";
+      exteriors.push({
+        photo,
+        before: active && relit ? beforeOf(photo, active) : null,
+        after: active ?? photo,
+        kind: relit ? "relit" : "plain",
+      });
+      continue;
+    }
+    // The staged version in the gallery, or the newest one that passed its check if the gallery shows something else.
+    const staged =
+      active?.kind === "staging"
+        ? active
+        : versions.filter((v) => v.photoId === photo.id && v.kind === "staging" && !v.issues?.length).at(-1);
+    if (staged) rooms.push({ photo, before: beforeOf(photo, staged), after: staged, kind: "staged" });
+  }
+  return { house: data.house, rooms, exteriors, videos };
+}
